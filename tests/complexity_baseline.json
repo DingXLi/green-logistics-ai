@@ -1188,121 +1188,193 @@
       "complexity": 8,
       "lineno": 300
     },
+    "scripts/gate_registry_completeness.py::_all_workflow_script_refs": {
+      "complexity": 4,
+      "lineno": 125
+    },
+    "scripts/gate_registry_completeness.py::_claim_exists": {
+      "complexity": 8,
+      "lineno": 99
+    },
+    "scripts/gate_registry_completeness.py::_claims": {
+      "complexity": 4,
+      "lineno": 87
+    },
+    "scripts/gate_registry_completeness.py::_describe_unregistered": {
+      "complexity": 2,
+      "lineno": 163
+    },
+    "scripts/gate_registry_completeness.py::_find_orphans": {
+      "complexity": 3,
+      "lineno": 172
+    },
+    "scripts/gate_registry_completeness.py::_registry_side": {
+      "complexity": 5,
+      "lineno": 135
+    },
+    "scripts/gate_registry_completeness.py::check": {
+      "complexity": 3,
+      "lineno": 184
+    },
+    "scripts/gate_registry_completeness.py::load_registry": {
+      "complexity": 2,
+      "lineno": 74
+    },
+    "scripts/gate_registry_completeness.py::main": {
+      "complexity": 3,
+      "lineno": 267
+    },
+    "scripts/gate_registry_completeness.py::print_report": {
+      "complexity": 6,
+      "lineno": 240
+    },
+    "scripts/gate_vision_census.py::_assert_files": {
+      "complexity": 1,
+      "lineno": 238
+    },
     "scripts/gate_vision_census.py::_assigned_names": {
       "complexity": 3,
-      "lineno": 216
+      "lineno": 248
     },
     "scripts/gate_vision_census.py::_census_gap": {
       "complexity": 4,
-      "lineno": 554
+      "lineno": 651
     },
     "scripts/gate_vision_census.py::_census_one": {
       "complexity": 6,
-      "lineno": 510
+      "lineno": 579
+    },
+    "scripts/gate_vision_census.py::_coverage_errors": {
+      "complexity": 4,
+      "lineno": 626
     },
     "scripts/gate_vision_census.py::_covers": {
       "complexity": 3,
-      "lineno": 389
-    },
-    "scripts/gate_vision_census.py::_dedupe": {
-      "complexity": 3,
-      "lineno": 319
+      "lineno": 458
     },
     "scripts/gate_vision_census.py::_excluded": {
       "complexity": 1,
-      "lineno": 147
+      "lineno": 164
     },
     "scripts/gate_vision_census.py::_file_has_assertion": {
       "complexity": 7,
-      "lineno": 175
+      "lineno": 192
     },
-    "scripts/gate_vision_census.py::_find_step_block": {
-      "complexity": 8,
-      "lineno": 254
+    "scripts/gate_vision_census.py::_import_modules": {
+      "complexity": 9,
+      "lineno": 326
+    },
+    "scripts/gate_vision_census.py::_literal_paths": {
+      "complexity": 7,
+      "lineno": 345
+    },
+    "scripts/gate_vision_census.py::_lost_targets": {
+      "complexity": 1,
+      "lineno": 641
     },
     "scripts/gate_vision_census.py::_module_constants": {
       "complexity": 5,
-      "lineno": 235
+      "lineno": 267
     },
-    "scripts/gate_vision_census.py::_path_tokens": {
-      "complexity": 4,
-      "lineno": 307
+    "scripts/gate_vision_census.py::_module_refs": {
+      "complexity": 9,
+      "lineno": 367
+    },
+    "scripts/gate_vision_census.py::_module_to_paths": {
+      "complexity": 3,
+      "lineno": 305
     },
     "scripts/gate_vision_census.py::_print_gaps": {
       "complexity": 4,
-      "lineno": 703
+      "lineno": 809
     },
     "scripts/gate_vision_census.py::_print_gate": {
       "complexity": 4,
-      "lineno": 673
+      "lineno": 771
     },
     "scripts/gate_vision_census.py::_print_mirrors": {
       "complexity": 4,
-      "lineno": 689
+      "lineno": 795
     },
-    "scripts/gate_vision_census.py::_run_lines": {
-      "complexity": 7,
-      "lineno": 280
+    "scripts/gate_vision_census.py::_print_uncovered": {
+      "complexity": 2,
+      "lineno": 787
+    },
+    "scripts/gate_vision_census.py::_production_only": {
+      "complexity": 1,
+      "lineno": 233
+    },
+    "scripts/gate_vision_census.py::_resolve_module_const": {
+      "complexity": 6,
+      "lineno": 399
+    },
+    "scripts/gate_vision_census.py::_resolve_module_refs": {
+      "complexity": 3,
+      "lineno": 418
+    },
+    "scripts/gate_vision_census.py::_resolve_workflow_paths": {
+      "complexity": 3,
+      "lineno": 429
     },
     "scripts/gate_vision_census.py::_string_list": {
       "complexity": 3,
-      "lineno": 225
+      "lineno": 257
     },
     "scripts/gate_vision_census.py::_validate_gaps": {
       "complexity": 5,
-      "lineno": 475
+      "lineno": 544
     },
     "scripts/gate_vision_census.py::_validate_gate": {
       "complexity": 7,
-      "lineno": 429
+      "lineno": 498
     },
     "scripts/gate_vision_census.py::_validate_mirrors": {
       "complexity": 5,
-      "lineno": 459
+      "lineno": 528
     },
     "scripts/gate_vision_census.py::_workflow_step_paths": {
       "complexity": 3,
-      "lineno": 330
+      "lineno": 286
     },
     "scripts/gate_vision_census.py::build_report": {
       "complexity": 7,
-      "lineno": 631
+      "lineno": 728
     },
     "scripts/gate_vision_census.py::build_universe": {
       "complexity": 6,
-      "lineno": 193
+      "lineno": 210
     },
     "scripts/gate_vision_census.py::census": {
       "complexity": 4,
-      "lineno": 580
+      "lineno": 677
     },
     "scripts/gate_vision_census.py::compute_coverage": {
       "complexity": 1,
-      "lineno": 399
+      "lineno": 468
     },
     "scripts/gate_vision_census.py::iter_python_files": {
       "complexity": 7,
-      "lineno": 151
+      "lineno": 168
     },
     "scripts/gate_vision_census.py::load_registry": {
       "complexity": 2,
-      "lineno": 417
+      "lineno": 486
     },
     "scripts/gate_vision_census.py::main": {
       "complexity": 3,
-      "lineno": 744
+      "lineno": 850
     },
     "scripts/gate_vision_census.py::print_report": {
       "complexity": 7,
-      "lineno": 717
+      "lineno": 823
     },
     "scripts/gate_vision_census.py::resolve_scope": {
-      "complexity": 10,
-      "lineno": 349
+      "complexity": 4,
+      "lineno": 440
     },
     "scripts/gate_vision_census.py::validate_registry": {
       "complexity": 4,
-      "lineno": 488
+      "lineno": 557
     },
     "scripts/gen_api_contract.py::_describe_constant": {
       "complexity": 3,
@@ -1735,6 +1807,70 @@
     "scripts/order_shuffle.py::pytest_report_header": {
       "complexity": 2,
       "lineno": 100
+    },
+    "scripts/registry_discovery.py::dedupe": {
+      "complexity": 3,
+      "lineno": 184
+    },
+    "scripts/registry_discovery.py::discover_gate_scripts": {
+      "complexity": 7,
+      "lineno": 255
+    },
+    "scripts/registry_discovery.py::discover_gate_steps": {
+      "complexity": 4,
+      "lineno": 239
+    },
+    "scripts/registry_discovery.py::discovery_key": {
+      "complexity": 2,
+      "lineno": 295
+    },
+    "scripts/registry_discovery.py::discovery_key_from_claim": {
+      "complexity": 2,
+      "lineno": 302
+    },
+    "scripts/registry_discovery.py::find_step_block": {
+      "complexity": 8,
+      "lineno": 123
+    },
+    "scripts/registry_discovery.py::gate_script_paths": {
+      "complexity": 4,
+      "lineno": 278
+    },
+    "scripts/registry_discovery.py::is_gate_script": {
+      "complexity": 2,
+      "lineno": 98
+    },
+    "scripts/registry_discovery.py::is_gate_step": {
+      "complexity": 2,
+      "lineno": 90
+    },
+    "scripts/registry_discovery.py::path_tokens": {
+      "complexity": 4,
+      "lineno": 172
+    },
+    "scripts/registry_discovery.py::run_lines": {
+      "complexity": 7,
+      "lineno": 149
+    },
+    "scripts/registry_discovery.py::step_block": {
+      "complexity": 2,
+      "lineno": 210
+    },
+    "scripts/registry_discovery.py::step_names": {
+      "complexity": 4,
+      "lineno": 195
+    },
+    "scripts/registry_discovery.py::step_run_lines": {
+      "complexity": 1,
+      "lineno": 220
+    },
+    "scripts/registry_discovery.py::step_script_refs": {
+      "complexity": 4,
+      "lineno": 225
+    },
+    "scripts/registry_discovery.py::workflow_files": {
+      "complexity": 4,
+      "lineno": 111
     },
     "scripts/run_month.py::main": {
       "complexity": 6,
@@ -2974,7 +3110,7 @@
     "debug_script.py"
   ],
   "schema_version": 1,
-  "skipped_block_graphs": 48,
+  "skipped_block_graphs": 51,
   "threshold": 10,
-  "total_functions": 691
+  "total_functions": 725
 }

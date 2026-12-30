@@ -118,6 +118,22 @@ jobs:
         # 视野普查必须真的会红 —— 造一个只扫一半的假仓库, 它必须判红。
         python -m pytest selftest/test_gate_vision_selftest.py -q
 
+    - name: Gate registry completeness gate (iter #89)
+      run: |
+        # 门禁登记完备性 (ADR-0021): 「每道门禁都被普查过」本身必须可验证。
+        # iter #88 的视野普查只认登记册里登记过的门禁 —— 当时仓库里实际有 13 道门禁,
+        # 登记册只写了 3 道, 另外 9 道「从来没被算过视野」, 而且没有任何东西会发现。
+        # 这条门禁把分母换成**自动发现**: 从 CI 的 step + scripts/ 下的脚本数出门禁清单,
+        # 再和登记册对账 —— 没登记 / 没声明怎么被发现 / 登记过期 / 孤儿门禁(没接进 CI) → 全红。
+        # 红灯条件: 自动发现的门禁没登记 / 登记项没写 discovery / discovery 指向不存在的东西 /
+        #           scripts/ 下像门禁却没有任何 CI step 调用它 / 自动发现到 0 道门禁。
+        python scripts/gate_registry_completeness.py
+
+    - name: Gate registry completeness gate selftest (iter #89)
+      run: |
+        # 完备性门禁必须真的会红 —— 造一道没登记的门禁, 它必须判红。
+        python -m pytest selftest/test_gate_registry_completeness_selftest.py -q
+
     - name: Security scan dependencies (iter #16)
       run: |
         # Try pip-audit (canonical), fall back to heuristic scanner in scripts/security_scan.sh

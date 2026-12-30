@@ -1,6 +1,7 @@
 {
-  "version": 1,
+  "version": 2,
   "_why": "ADR-0020: 门禁的覆盖面 = 门禁的价值上限。这份登记册不写「我扫了哪些目录」—— 扫描范围从门禁自己的源码里读, 登记册和代码对不上时门禁自己会红。",
+  "_why_v2": "ADR-0021 (iter #89): 登记册本身也必须有完备性 —— 自动发现到的门禁(来自 CI 的 step + scripts/ 下的脚本)必须全部在这里登记在案, 否则「普查过了」这句话的分母就是假的。iter #88 那天仓库里有 13 道门禁, 这里只登记了 3 道。",
   "gates": [
     {
       "id": "complexity-ratchet",
@@ -11,7 +12,18 @@
         "path": "scripts/gen_complexity_baseline.py",
         "names": ["SCAN_PATHS"]
       },
-      "min_coverage_pct": 100.0
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Complexity ratchet gate (iter #84)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/gen_complexity_baseline.py"
+        }
+      ]
     },
     {
       "id": "flake8-lint",
@@ -22,7 +34,14 @@
         "path": ".github/workflows/ci-cd.yml",
         "step": "Lint with flake8"
       },
-      "min_coverage_pct": 100.0
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Lint with flake8"
+        }
+      ]
     },
     {
       "id": "loose-assert",
@@ -33,7 +52,194 @@
         "path": "scripts/loose_assert_lint.py",
         "names": ["DEFAULT_SCAN_PATHS"]
       },
-      "min_coverage_pct": 100.0
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Loose assertion gate (iter #86 / iter #87)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/loose_assert_lint.py"
+        }
+      ]
+    },
+    {
+      "id": "gate-vision-census",
+      "title": "门禁视野普查",
+      "concern": "GATE_PY",
+      "scope_source": {
+        "kind": "module_const",
+        "path": "scripts/gate_vision_census.py",
+        "names": ["SCAN_PATHS"]
+      },
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Gate vision census (iter #88: ADR-0020)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/gate_vision_census.py"
+        }
+      ]
+    },
+    {
+      "id": "gate-registry-completeness",
+      "title": "门禁登记完备性门禁",
+      "concern": "GATE_PY",
+      "scope_source": {
+        "kind": "module_const",
+        "path": "scripts/gate_registry_completeness.py",
+        "names": ["SCAN_PATHS"]
+      },
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Gate registry completeness gate (iter #89)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/gate_registry_completeness.py"
+        }
+      ]
+    },
+    {
+      "id": "public-api-contract",
+      "title": "公开 API 契约门禁",
+      "concern": "TARGETED",
+      "scope_source": {
+        "kind": "module_refs",
+        "path": "scripts/gen_api_contract.py"
+      },
+      "scope_freeze": ["agents/persistence/__init__.py"],
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Public API contract gate (iter #78)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/gen_api_contract.py"
+        }
+      ]
+    },
+    {
+      "id": "http-api-contract",
+      "title": "HTTP API 契约门禁",
+      "concern": "TARGETED",
+      "scope_source": {
+        "kind": "module_refs",
+        "path": "scripts/gen_http_contract.py"
+      },
+      "scope_freeze": ["web/backend/main.py"],
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "HTTP API contract gate (iter #79)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/gen_http_contract.py"
+        }
+      ]
+    },
+    {
+      "id": "endpoint-policy",
+      "title": "端点策略门禁",
+      "concern": "TARGETED",
+      "scope_source": {
+        "kind": "module_refs",
+        "path": "scripts/endpoint_policy.py"
+      },
+      "scope_freeze": ["web/backend/main.py"],
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Endpoint policy gate (iter #81)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/endpoint_policy.py"
+        }
+      ]
+    },
+    {
+      "id": "http-payload-shape",
+      "title": "HTTP 响应体形状契约门禁",
+      "concern": "TARGETED",
+      "scope_source": {
+        "kind": "module_refs",
+        "path": "scripts/gen_payload_shapes.py"
+      },
+      "scope_freeze": ["web/backend/main.py"],
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "HTTP payload shape gate (iter #80)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/gen_payload_shapes.py"
+        }
+      ]
+    },
+    {
+      "id": "export-column-contract",
+      "title": "导出列契约门禁",
+      "concern": "TARGETED",
+      "scope_source": {
+        "kind": "module_refs",
+        "path": "scripts/gen_export_contracts.py"
+      },
+      "scope_freeze": ["web/backend/main.py"],
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Export column contract gate (iter #82)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/gen_export_contracts.py"
+        }
+      ]
+    },
+    {
+      "id": "test-order-independence",
+      "title": "测试顺序无关性门禁",
+      "concern": "TARGETED",
+      "scope_source": {
+        "kind": "module_refs",
+        "path": "scripts/test_order_gate.py"
+      },
+      "scope_freeze": ["tests"],
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Test order independence gate (iter #85)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/test_order_gate.py"
+        }
+      ]
     }
   ],
   "mirror_claims": [
@@ -51,9 +257,38 @@
       "scope_source": {
         "kind": "workflow_paths",
         "path": ".github/workflows/ci-cd.yml",
-        "step": "Type-check with mypy"
+        "step": "Type-check with mypy (iter #13)"
       },
-      "why": "mypy 的关注面不是「所有生产代码」, 而是「已经有类型标注的代码」—— scripts/ 目前基本是无类型脚本, 强行纳入会把 mypy 变成永远红的噪音机, 大家就会去关掉它。登记在案 = 缺口不会变大也不会被忘掉; 等 scripts/ 补上类型标注, 再把它升格为正式门禁。"
+      "why": "mypy 的关注面不是「所有生产代码」, 而是「已经有类型标注的代码」—— scripts/ 目前基本是无类型脚本, 强行纳入会把 mypy 变成永远红的噪音机, 大家就会去关掉它。登记在案 = 缺口不会变大也不会被忘掉; 等 scripts/ 补上类型标注, 再把它升格为正式门禁。",
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Type-check with mypy (iter #13)"
+        }
+      ]
+    },
+    {
+      "id": "security-scan",
+      "title": "依赖安全扫描 (pip-audit)",
+      "concern": "PRODUCTION_PY",
+      "scope_source": {
+        "kind": "workflow_paths",
+        "path": ".github/workflows/ci-cd.yml",
+        "step": "Security scan dependencies (iter #16)"
+      },
+      "why": "它扫的是**依赖**(pip-audit), 不是仓库里的文件 —— 视野不按文件算, 所以按 PRODUCTION_PY 量出来是 0/64, 这个数字既不好看也不说明任何问题。另一层: 这一步是 `|| echo` 非致命的(失败不阻断 CI)。两件事都登记在案, 免得「CI 全绿」被读成「依赖是安全的」。",
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Security scan dependencies (iter #16)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/security_scan.sh"
+        }
+      ]
     }
   ]
 }

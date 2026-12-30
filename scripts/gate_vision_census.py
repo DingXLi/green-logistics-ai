@@ -101,16 +101,27 @@ import ast
 import json
 import os
 import re
+import sys
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+import registry_discovery as disc  # noqa: E402
+
+_REPO_ROOT = os.path.dirname(_SCRIPTS_DIR)
 REGISTRY_PATH = os.path.join(_REPO_ROOT, "config", "gate_vision.json")
 
 # 任何 Python 文件普查都要躲开的目录(虚拟环境 / 前端依赖 / 构建产物)
-GLOBAL_EXCLUDES = {
-    "venv", ".venv", "node_modules", ".git", "__pycache__",
-    "build", "dist", ".mypy_cache", ".pytest_cache",
-}
+GLOBAL_EXCLUDES = disc.GLOBAL_EXCLUDES
+
+# 这道门禁自己的扫描范围: 它读的是「门禁的实现」(scripts/)和「门禁的清单」
+# (.github/workflows/ 里跑的 step) + 登记册本身(config/)。
+SCAN_PATHS = ["scripts", ".github/workflows", "config"]
+
+# 「像路径」的 token: 目录(以 / 结尾) 或 .py 文件
+_PATH_TOKEN_RE = disc._PATH_TOKEN_RE
 
 # 关注面类型
 CONCERN_KINDS = {
@@ -120,6 +131,12 @@ CONCERN_KINDS = {
     "ALL_PY": "所有 Python 文件(含测试)",
     # 含断言的 Python 文件 —— 断言类门禁的关注面
     "PY_WITH_ASSERTS": "所有含断言的 Python 文件",
+    # TARGETED: 窄门禁(契约冻结 / 端点策略)—— 分母是登记册里写死的 scope_freeze,
+    # 也就是「这道门禁当初要守住的那几个文件」。用固定清单当分母,
+    # 覆盖率才不会随仓库长大而漂移(分母固定 = 视野只许变宽, 不许变窄)。
+    "TARGETED": "门禁自己声明的目标面(窄门禁)",
+    # GATE_PY: 所有门禁实现脚本 —— 门禁类门禁(普查 / 完备性)的关注面
+    "GATE_PY": "仓库里所有门禁实现脚本",
 }
 
 # unittest / mock 的断言方法名(用于判定「这个文件里有没有断言」)
@@ -190,23 +207,38 @@ def _file_has_assertion(abs_path: str) -> bool:
     return False
 
 
-def build_universe(kind: str) -> List[str]:
-    """算出某个关注面的全集(仓库根相对路径)。"""
+def build_universe(kind: str, frozen: Optional[Sequence[str]] = None) -> List[str]:
+    """算出某个关注面的全集(仓库根相对路径)。
+
+    ``TARGETED`` 的全集来自登记册里写死的 ``scope_freeze`` —— 也就是
+    「这道门禁当初要守住的那几个文件」。用固定清单当分母, 覆盖率
+    才不会随着仓库长大而漂移(分母固定 = 视野只许变宽, 不许变窄)。
+    """
     if kind not in CONCERN_KINDS:
         raise ValueError(f"未知的关注面类型: {kind}")
+
+    if kind == "TARGETED":
+        return list(frozen or [])
+    if kind == "GATE_PY":
+        return disc.gate_script_paths()
 
     files = iter_python_files(include_tests=True)
     if kind == "ALL_PY":
         return files
     if kind == "PRODUCTION_PY":
-        return [f for f in files
-                if f.split("/")[0] not in ("tests", "selftest")]
-    # PY_WITH_ASSERTS
-    result = []
-    for rel in files:
-        if _file_has_assertion(os.path.join(_REPO_ROOT, rel)):
-            result.append(rel)
-    return result
+        return _production_only(files)
+    return _assert_files(files)
+
+
+def _production_only(files: List[str]) -> List[str]:
+    """所有非测试 Python 文件。"""
+    return [f for f in files if f.split("/")[0] not in ("tests", "selftest")]
+
+
+def _assert_files(files: List[str]) -> List[str]:
+    """所有代码上含断言的 Python 文件。"""
+    return [rel for rel in files
+            if _file_has_assertion(os.path.join(_REPO_ROOT, rel))]
 
 
 # ====================================================================
@@ -251,99 +283,158 @@ def _module_constants(path: str, names: Sequence[str]) -> Dict[str, List[str]]:
     return found
 
 
-def _find_step_block(lines: List[str], step_name: str) -> List[str]:
-    """定位某个 step 的块(从 ``- name:`` 往后到下一个同级 step)。"""
-    start = None
-    for i, line in enumerate(lines):
-        if line.strip().startswith("- name:") and step_name in line:
-            start = i
-            break
-    if start is None:
-        return []
-
-    block: List[str] = []
-    base_indent = len(lines[start]) - len(lines[start].lstrip())
-    for line in lines[start + 1:]:
-        stripped = line.strip()
-        if not stripped:
-            block.append("")
-            continue
-        indent = len(line) - len(line.lstrip())
-        if stripped.startswith("- name:") and indent <= base_indent:
-            break
-        if indent == 0 and stripped and not stripped.startswith("#"):
-            break
-        block.append(line)
-    return block
-
-
-def _run_lines(block: List[str]) -> List[str]:
-    """取出 step 里 ``run:`` 段的命令行。
-
-    GitHub Actions 里绝大多数 step 写的是 ``run: |`` + 下一行缩进的多行命令 ——
-    命令**不在** ``run:`` 那一行, 所以 block scalar 的内容要一起收进来。
-    """
-    commands: List[str] = []
-    run_indent: Optional[int] = None
-
-    for line in block:
-        stripped = line.strip()
-        if run_indent is None:
-            if stripped.startswith("run:"):
-                run_indent = len(line) - len(line.lstrip())
-                first = stripped[len("run:"):].strip()
-                if first and first != "|":
-                    commands.append(first)
-            continue
-        if not stripped:
-            continue
-        indent = len(line) - len(line.lstrip())
-        if indent <= run_indent:
-            break
-        commands.append(line)
-    return commands
-
-
-def _path_tokens(text: str) -> List[str]:
-    """从一行命令里抠出像路径的 token(目录或 .py 文件)。"""
-    tokens: List[str] = []
-    for match in _PATH_TOKEN_RE.finditer(text):
-        token = match.group(1)
-        if token.startswith("-"):
-            continue
-        if token.endswith("/") or token.endswith(".py"):
-            tokens.append(token.rstrip("/"))
-    return tokens
-
-
-def _dedupe(items: List[str]) -> List[str]:
-    """去重, 保序。"""
-    seen: Set[str] = set()
-    ordered: List[str] = []
-    for item in items:
-        if item not in seen:
-            seen.add(item)
-            ordered.append(item)
-    return ordered
-
-
 def _workflow_step_paths(path: str, step_name: str) -> List[str]:
     """从 workflow YAML 里抠出某个 step 的 run 段里的路径 token。
 
     故意**不**依赖 PyYAML —— 这份脚本要在任何 checkout 上都能跑,
     少一个依赖就少一个「本地能跑、CI 装不上」的理由。
+
+    解析逻辑共用 ``registry_discovery``(iter #89 抽出来的共用底座) ——
+    门禁清单怎么数出来的, 和普查怎么读 step 的, 必须是同一套规则,
+    否则「发现」和「普查」会各说各话。
     """
-    with open(path, "r", encoding="utf-8") as fh:
-        lines = fh.read().splitlines()
-
-    block = _find_step_block(lines, step_name)
-    if not block:
+    abs_path = os.path.join(_REPO_ROOT, path)
+    if not os.path.exists(abs_path):
         return []
-
     tokens: List[str] = []
-    for command in _run_lines(block):
-        tokens.extend(_path_tokens(command))
-    return _dedupe(tokens)
+    for command in disc.step_run_lines(path, step_name):
+        tokens.extend(disc.path_tokens(command))
+    return disc.dedupe(tokens)
+
+
+def _module_to_paths(module: str) -> List[str]:
+    """模块名 → 仓库里真实存在的路径。
+
+    ``agents.persistence`` 可能对应 ``agents/persistence.py``(老布局)
+    也可能对应 ``agents/persistence/__init__.py``(新布局)——
+    两种都试, 只留真实存在的那个。
+    """
+    rel = module.replace(".", "/")
+    candidates = [
+        (rel + ".py", "file"),
+        (rel + "/__init__.py", "file"),
+        (rel, "dir"),
+    ]
+    out: List[str] = []
+    for path, _kind in candidates:
+        abs_path = os.path.join(_REPO_ROOT, path)
+        if os.path.exists(abs_path):
+            out.append(path)
+    return out
+
+
+def _import_modules(tree: ast.AST) -> List[str]:
+    """源码里 import 到的模块名(含 ``from a.b import c`` 展开成 a.b 和 a.b.c)。"""
+    modules: List[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                modules.append(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:  # 相对 import —— 解析不出仓库路径, 跳过
+                continue
+            base = node.module or ""
+            if base:
+                modules.append(base)
+            for alias in node.names:
+                if base:
+                    modules.append(f"{base}.{alias.name}")
+    return modules
+
+
+def _literal_paths(tree: ast.AST) -> List[str]:
+    """源码里出现的、像仓库路径的字符串字面量。
+
+    判据很宽: 只要长得像个路径(token 里只有字母数字和 ``_./-``),
+    又确实存在于仓库里, 就算它一条路。
+    """
+    out: List[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            text = node.value.strip()
+            if not text or text.startswith(("http", "-", "--")):
+                continue
+            if "\n" in text or " " in text:
+                continue
+            if text.startswith("/") or text.startswith("~"):
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9_./-]+", text):
+                continue
+            out.append(text.rstrip("/"))
+    return out
+
+
+def _module_refs(path: str) -> Tuple[List[str], Optional[str]]:
+    """从门禁源码里读出它**实际触及**的仓库文件。
+
+    两个来源:
+      1. ``import`` 语句 → 模块名 → 仓库里的 .py / 包目录
+         (契约门禁都是 ``from web.backend import main`` 这样动态导入被保护模块的)
+      2. 字面量里像仓库路径的字符串(``"web/backend/main.py"``、``"tests"``)
+
+    **为什么不能抄登记册**: ADR-0020 的核心决定就是
+    「扫描范围从门禁自己的源码里读, 不抄登记册」——
+    登记册说自己管 A, 代码实际扫 B, 那正是 ADR-0017 那类漂移的翻版。
+    """
+    abs_path = os.path.join(_REPO_ROOT, path)
+    if not os.path.exists(abs_path):
+        return [], f"门禁实现文件不存在: {path}"
+    try:
+        with open(abs_path, "r", encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), filename=abs_path)
+    except SyntaxError as exc:
+        return [], f"门禁实现文件语法错误: {path} ({exc.msg})"
+
+    found: List[str] = []
+    for module in _import_modules(tree):
+        for candidate in _module_to_paths(module):
+            if candidate not in found:
+                found.append(candidate)
+    for literal in _literal_paths(tree):
+        if os.path.exists(os.path.join(_REPO_ROOT, literal)) and literal not in found:
+            found.append(literal)
+    return sorted(found), None
+
+
+def _resolve_module_const(path: str, names: List[str]) -> Tuple[List[str], Optional[str]]:
+    """从门禁源码的模块级常量里读扫描范围。"""
+    abs_path = os.path.join(_REPO_ROOT, path)
+    if not os.path.exists(abs_path):
+        return [], f"门禁实现文件不存在: {path}"
+    try:
+        consts = _module_constants(abs_path, names)
+    except SyntaxError as exc:
+        return [], f"门禁实现文件语法错误: {path} ({exc.msg})"
+    missing = [n for n in names if n not in consts]
+    if missing:
+        return [], (f"在 {path} 里找不到模块级常量: {', '.join(missing)} "
+                   f"(门禁改了实现? 登记册没跟上?)")
+    scope: List[str] = []
+    for name in names:
+        scope.extend(consts[name])
+    return scope, None
+
+
+def _resolve_module_refs(path: str) -> Tuple[List[str], Optional[str]]:
+    """从门禁源码的 import / 路径字面量里读扫描范围。"""
+    scope, err = _module_refs(path)
+    if err:
+        return [], err
+    if not scope:
+        return [], (f"在 {path} 里读不出任何仓库内引用 "
+                   f"(import / 路径字面量都没命中)")
+    return scope, None
+
+
+def _resolve_workflow_paths(path: str, step: str) -> Tuple[List[str], Optional[str]]:
+    """从 CI workflow 的 step 里读扫描范围。"""
+    abs_path = os.path.join(_REPO_ROOT, path)
+    if not os.path.exists(abs_path):
+        return [], f"workflow 文件不存在: {path}"
+    tokens = _workflow_step_paths(path, step)
+    if not tokens:
+        return [], f"在 {path} 里找不到 step '{step}' 的路径 token"
+    return tokens, None
 
 
 def resolve_scope(scope_source: Dict[str, Any]) -> Tuple[List[str], Optional[str]]:
@@ -352,33 +443,11 @@ def resolve_scope(scope_source: Dict[str, Any]) -> Tuple[List[str], Optional[str
     path = scope_source.get("path", "")
 
     if kind == "module_const":
-        abs_path = os.path.join(_REPO_ROOT, path)
-        if not os.path.exists(abs_path):
-            return [], f"门禁实现文件不存在: {path}"
-        names = scope_source.get("names") or []
-        try:
-            consts = _module_constants(abs_path, names)
-        except SyntaxError as exc:
-            return [], f"门禁实现文件语法错误: {path} ({exc.msg})"
-        missing = [n for n in names if n not in consts]
-        if missing:
-            return [], (f"在 {path} 里找不到模块级常量: {', '.join(missing)} "
-                       f"(门禁改了实现? 登记册没跟上?)")
-        scope: List[str] = []
-        for name in names:
-            scope.extend(consts[name])
-        return scope, None
-
+        return _resolve_module_const(path, list(scope_source.get("names") or []))
+    if kind == "module_refs":
+        return _resolve_module_refs(path)
     if kind == "workflow_paths":
-        abs_path = os.path.join(_REPO_ROOT, path)
-        if not os.path.exists(abs_path):
-            return [], f"workflow 文件不存在: {path}"
-        step = scope_source.get("step", "")
-        tokens = _workflow_step_paths(abs_path, step)
-        if not tokens:
-            return [], f"在 {path} 里找不到 step '{step}' 的路径 token"
-        return tokens, None
-
+        return _resolve_workflow_paths(path, scope_source.get("step", ""))
     return [], f"未知的 scope_source.kind: {kind}"
 
 
@@ -512,6 +581,7 @@ def _census_one(gate: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
     gid = gate.get("id", "?")
     concern = gate.get("concern", "")
     threshold = float(gate.get("min_coverage_pct", 0) or 0)
+    frozen: List[str] = list(gate.get("scope_freeze") or [])
 
     entry: Dict[str, Any] = {
         "id": gid,
@@ -519,12 +589,13 @@ def _census_one(gate: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
         "concern": concern,
         "concern_desc": CONCERN_KINDS.get(concern, "?"),
         "min_coverage_pct": threshold,
+        "scope_freeze": frozen,
         "scope": [],
         "errors": [],
     }
 
     try:
-        universe = build_universe(concern)
+        universe = build_universe(concern, frozen)
     except ValueError as exc:
         entry["errors"].append(str(exc))
         return entry, []
@@ -538,17 +609,43 @@ def _census_one(gate: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
     cov = compute_coverage(universe, scope)
     entry.update(cov)
 
-    if cov["total"] == 0:
-        entry["errors"].append(
-            f"关注面 {concern} 算出来是空的 → 门禁的 universe 定义写错了"
-        )
-    elif cov["coverage_pct"] < threshold:
-        entry["errors"].append(
-            f"视野只有 {cov['coverage_pct']}% "
-            f"({cov['covered']}/{cov['total']}), 低于自报的门槛 {threshold}%"
-        )
+    entry["errors"].extend(_coverage_errors(gate, cov))
+
+    # ---- 范围棘轮: 登记在案的目标面必须**仍然**在扫描范围内 ----
+    if frozen and concern != "TARGETED":
+        lost = _lost_targets(frozen, scope)
+        if lost:
+            entry["errors"].append(
+                f"门禁的扫描范围被缩小了: 登记在案的目标面已经不在扫描范围内 "
+                f"({', '.join(lost)}) —— 门禁当初要守的东西, 现在守不住了"
+            )
 
     return entry, scope
+
+
+def _coverage_errors(gate: Dict[str, Any], cov: Dict[str, Any]) -> List[str]:
+    """覆盖率本身的两类问题: 分母是空的 / 视野低于自报的门槛。"""
+    concern = gate.get("concern", "")
+    threshold = float(gate.get("min_coverage_pct", 0) or 0)
+    if cov["total"] == 0:
+        if concern == "TARGETED":
+            return ["TARGETED 门禁必须写 scope_freeze(它当初要守住的那几个文件) —— "
+                    "没写 = 没有分母 = 覆盖率无从谈起"]
+        return [f"关注面 {concern} 算出来是空的 → 门禁的 universe 定义写错了"]
+    if cov["coverage_pct"] < threshold:
+        return [f"视野只有 {cov['coverage_pct']}% "
+                f"({cov['covered']}/{cov['total']}), 低于自报的门槛 {threshold}%"]
+    return []
+
+
+def _lost_targets(frozen: List[str], scope: List[str]) -> List[str]:
+    """登记在案的目标面里, 有哪些已经不在扫描范围里了。
+
+    百分比覆盖率会随仓库长大而漂移(分母在涨, 分子没涨) →
+    用一个固定的目标面清单当「分母的另一种写法」:
+    门禁当初要守住的那些文件, 一个都不许从扫描范围里消失。
+    """
+    return [p for p in frozen if not any(_covers(s, p) for s in scope)]
 
 
 def _census_gap(gap: Dict[str, Any]) -> Dict[str, Any]:
@@ -564,7 +661,7 @@ def _census_gap(gap: Dict[str, Any]) -> Dict[str, Any]:
         "errors": [],
     }
     try:
-        universe = build_universe(concern)
+        universe = build_universe(concern, list(gap.get("scope_freeze") or []))
     except ValueError as exc:
         entry["errors"].append(str(exc))
         return entry
@@ -653,6 +750,7 @@ def build_report(registry: Dict[str, Any],
             "concern": gate["concern"],
             "concern_desc": gate["concern_desc"],
             "scope": gate["scope"],
+            "scope_freeze": gate.get("scope_freeze", []),
             "total": gate.get("total", 0),
             "covered": gate.get("covered", 0),
             "coverage_pct": gate.get("coverage_pct", 0.0),
@@ -676,14 +774,22 @@ def _print_gate(gate: Dict[str, Any]) -> None:
     print(f"\n{flag} {gate['title']}  [{gate['id']}]")
     print(f"   关注面: {gate['concern_desc']} ({gate['concern']})")
     print(f"   实际扫描: {', '.join(gate['scope']) or '(解析失败)'}")
+    if gate.get("scope_freeze"):
+        print(f"   目标面: {', '.join(gate['scope_freeze'])}")
     if gate["total"]:
         print(f"   视野: {gate['covered']}/{gate['total']} = {gate['coverage_pct']}%"
               f"   (自报门槛 {gate['min_coverage_pct']}%)")
-        if gate["uncovered"]:
-            print(f"   ⚠ 视野外: {', '.join(gate['uncovered'][:10])}"
-                  + (" ..." if len(gate["uncovered"]) > 10 else ""))
+        _print_uncovered(gate["uncovered"])
     for err in gate["errors"]:
         print(f"   → {err}")
+
+
+def _print_uncovered(uncovered: List[str]) -> None:
+    """视野外的前几个文件。"""
+    if not uncovered:
+        return
+    print(f"   ⚠ 视野外: {', '.join(uncovered[:10])}"
+          + (" ..." if len(uncovered) > 10 else ""))
 
 
 def _print_mirrors(mirrors: List[Dict[str, Any]]) -> None:

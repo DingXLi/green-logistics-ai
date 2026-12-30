@@ -311,7 +311,7 @@ docker run -p 8000:8000 green-logistics-backend
 ### Architecture Decision Records (ADR)
 
 Every non-obvious design choice is written down with its context, alternatives and cost —
-see [`docs/adr/`](docs/adr/README.md) (20 ADRs: multi-agent orchestration, OR-Tools VRP core,
+see [`docs/adr/`](docs/adr/README.md) (21 ADRs: multi-agent orchestration, OR-Tools VRP core,
 LLM config source of truth, LLM resilience + observability, SQLite persistence, CI strategy,
 frontend & deployment, Google GenAI SDK migration, persistence-layer package split,
 public-API contract test, HTTP-API contract test, HTTP response-shape snapshot,
@@ -516,7 +516,7 @@ docker run -p 8000:8000 green-logistics-backend
 ### 架构决策记录（ADR）
 
 所有「为什么不那么做」的决策都留了档（背景 / 备选 / 决策 / 代价）：
-[`docs/adr/`](docs/adr/README.md) —— 共 19 篇：多智能体编排、OR-Tools VRP 内核、
+[`docs/adr/`](docs/adr/README.md) —— 共 21 篇：多智能体编排、OR-Tools VRP 内核、
 LLM 配置单一来源、LLM 韧性与可观测、SQLite 持久化、CI 策略、前端与部署、
 Google GenAI SDK 迁移、持久化层拆包、公开 API 契约测试、HTTP API 契约测试、
 响应体运行时形状快照、端点自动发现与显式豁免登记册、导出端点列契约冻结、
@@ -528,7 +528,11 @@ API 层拆包（main.py 8,303 → 4,720 行，公开 HTTP API 零变化）、
 78 条松断言从眼皮底下溜过去；升级为双方言 + 视野自证，存量 78 条全部改精确）、
 门禁视野普查（把「覆盖面 = 价值上限」推广到全仓库：复杂度棘轮一直只看得见 42/62 = 67.7%
 的生产代码，「新函数必须 ≤ 10」对另外 27.9% 根本不成立，而没有任何东西会发现；
-扫描范围从门禁自己的源码里读 + 视野百分比实算 + 镜像声明可验证 + 有意收窄的视野登记在案）。
+扫描范围从门禁自己的源码里读 + 视野百分比实算 + 镜像声明可验证 + 有意收窄的视野登记在案）、
+门禁登记完备性门禁（**普查自己漏了 9 道门禁**：登记册只有 4 条，但仓库里实际有 13 道门禁 ——
+ADR-0020 那句「每道门禁的视野都覆盖了它该管的全集」当时是假的。改成「自动发现 + 和登记册对账」：
+没登记 / 没声明 / 登记过期 / **孤儿门禁**（写了门禁脚本却忘了接进 CI）全红；
+窄门禁改用「当初要守住的那几个文件」当固定分母，视野只许变宽不许变窄）。
 
 ### 参考资料
 
