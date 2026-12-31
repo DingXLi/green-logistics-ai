@@ -134,6 +134,24 @@ jobs:
         # 完备性门禁必须真的会红 —— 造一道没登记的门禁, 它必须判红。
         python -m pytest selftest/test_gate_registry_completeness_selftest.py -q
 
+    - name: Gate baseline integrity gate (iter #90)
+      run: |
+        # 窄门禁基线完整性 (ADR-0022): 窄门禁的分母不许手写。
+        # iter #89 换掉了「登记册」的分母, 却漏了「窄门禁自己的分母」——
+        # 那 6 道 TARGETED 门禁的分母是登记册里手写的 scope_freeze 清单,
+        # 而扫描范围是自动从源码读出来的 → 「视野 1/1 = 100%」是个恒等式,
+        # 不是度量(而且窄门禁被显式排除在范围棘轮之外)。
+        # 这条门禁把窄门禁的分母换成**自动数出来的**目标面: 门禁脚本 import 的
+        # 传递闭包(真实读集) + 自动发现「哪些测试在跑它」(测试基线)。
+        # 红灯条件: 没有测试在跑它 / 地板(手写的 scope_freeze)够不到 /
+        #           读集比 config/gate_read_set.json 快照里更小(棘轮) / 快照过期。
+        python scripts/gate_baseline_integrity.py
+
+    - name: Gate baseline integrity gate selftest (iter #90)
+      run: |
+        # 这道门禁必须真的会红 —— 造几种坏数据, 它必须判红。
+        python -m pytest selftest/test_gate_baseline_integrity_selftest.py -q
+
     - name: Security scan dependencies (iter #16)
       run: |
         # Try pip-audit (canonical), fall back to heuristic scanner in scripts/security_scan.sh

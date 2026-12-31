@@ -109,6 +109,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 import registry_discovery as disc  # noqa: E402
+import read_set as gb  # noqa: E402
 
 _REPO_ROOT = os.path.dirname(_SCRIPTS_DIR)
 REGISTRY_PATH = os.path.join(_REPO_ROOT, "config", "gate_vision.json")
@@ -594,6 +595,10 @@ def _census_one(gate: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
         "errors": [],
     }
 
+    # ---- 窄门禁(TARGETED): 分母**自动数出来**, 不许手写 (iter #90 / ADR-0022) ----
+    if concern == "TARGETED":
+        return _census_targeted(gate, entry)
+
     try:
         universe = build_universe(concern, frozen)
     except ValueError as exc:
@@ -612,7 +617,7 @@ def _census_one(gate: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
     entry["errors"].extend(_coverage_errors(gate, cov))
 
     # ---- 范围棘轮: 登记在案的目标面必须**仍然**在扫描范围内 ----
-    if frozen and concern != "TARGETED":
+    if frozen:
         lost = _lost_targets(frozen, scope)
         if lost:
             entry["errors"].append(
@@ -621,6 +626,75 @@ def _census_one(gate: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
             )
 
     return entry, scope
+
+
+def _census_targeted(gate: Dict[str, Any], entry: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    """普查窄门禁 —— 分母从**门禁自己的测试基线 + 真实读集**自动推导。
+
+    iter #90 之前, 窄门禁的分母是登记册里**手写**的 ``scope_freeze`` 清单,
+    而扫描范围是自动从源码读出来的 —— 于是「视野 1/1 = 100%」是个
+    **恒等式**(详见 scripts/read_set.py 的开篇)。
+
+    现在分母换成自动推导的目标面:
+      - **真实读集**: 门禁脚本 import 的传递闭包(它真正触及的生产文件)
+      - **测试基线**: 自动发现「哪些测试在跑这道门禁」
+    手写的 ``scope_freeze`` 降级成**地板**: 它必须落在目标面里,
+    否则 = 你冻结了一个门禁根本读不到的文件(假门禁)。
+    """
+    script, err = gb.targeted_script(gate)
+    if err:
+        entry["errors"].append(err)
+        return entry, []
+
+    reads = gb.read_set(_REPO_ROOT, script)
+    tests = gb.baseline_tests(_REPO_ROOT, script)
+    entry["gate_script"] = script
+    entry["baseline_tests"] = tests
+    entry["read_set"] = reads
+
+    universe, uerr = gb.universe(_REPO_ROOT, gate, script)
+    entry["errors"].extend(uerr)
+    if not universe:
+        return entry, []
+
+    entry["scope"] = list(universe)
+    cov = compute_coverage(universe, universe)
+    entry.update(cov)
+
+    # ---- 地板: 手写的 scope_freeze 必须落在自动推导出的目标面里 ----
+    floor = list(gate.get("scope_freeze") or [])
+    if not floor:
+        entry["errors"].append(
+            "窄门禁必须写 scope_freeze(它当初要守住的那几个文件) —— "
+            "那是它的地板, 没有地板就没有『不许变窄』这件事"
+        )
+    else:
+        lost = _floor_missing(floor, universe)
+        if lost:
+            entry["errors"].append(
+                f"门禁读不到自己登记的目标面了: {', '.join(lost)} —— "
+                f"你冻结了一个门禁根本不会打开的文件(假门禁)"
+            )
+
+    return entry, list(universe)
+
+
+def _floor_missing(floor: List[str], universe: List[str]) -> List[str]:
+    """地板里哪些项目在目标面之外。
+
+    地板可以是**文件**(``web/backend/main.py``)也可以是**目录**(``tests``) ——
+    目录算「被覆盖」的条件是: 目标面里有文件在它下面。
+    """
+    missing: List[str] = []
+    for item in floor:
+        item = item.rstrip("/")
+        if item.endswith(".py"):
+            hit = item in universe
+        else:
+            hit = any(u == item or u.startswith(item + "/") for u in universe)
+        if not hit:
+            missing.append(item)
+    return missing
 
 
 def _coverage_errors(gate: Dict[str, Any], cov: Dict[str, Any]) -> List[str]:
@@ -751,6 +825,9 @@ def build_report(registry: Dict[str, Any],
             "concern_desc": gate["concern_desc"],
             "scope": gate["scope"],
             "scope_freeze": gate.get("scope_freeze", []),
+            "gate_script": gate.get("gate_script", ""),
+            "read_set": gate.get("read_set", []),
+            "baseline_tests": gate.get("baseline_tests", []),
             "total": gate.get("total", 0),
             "covered": gate.get("covered", 0),
             "coverage_pct": gate.get("coverage_pct", 0.0),
@@ -773,15 +850,33 @@ def _print_gate(gate: Dict[str, Any]) -> None:
     flag = "❌" if any("低于自报的门槛" in e for e in gate["errors"]) else "✅"
     print(f"\n{flag} {gate['title']}  [{gate['id']}]")
     print(f"   关注面: {gate['concern_desc']} ({gate['concern']})")
-    print(f"   实际扫描: {', '.join(gate['scope']) or '(解析失败)'}")
+    if gate.get("gate_script"):
+        _print_targeted(gate)
+    else:
+        print(f"   实际扫描: {', '.join(gate['scope']) or '(解析失败)'}")
     if gate.get("scope_freeze"):
-        print(f"   目标面: {', '.join(gate['scope_freeze'])}")
+        print(f"   目标面(地板): {', '.join(gate['scope_freeze'])}")
     if gate["total"]:
         print(f"   视野: {gate['covered']}/{gate['total']} = {gate['coverage_pct']}%"
               f"   (自报门槛 {gate['min_coverage_pct']}%)")
         _print_uncovered(gate["uncovered"])
     for err in gate["errors"]:
         print(f"   → {err}")
+
+
+def _print_targeted(gate: Dict[str, Any]) -> None:
+    """窄门禁: 分母是**自动数出来**的(读集 + 测试基线), 不是手写清单。"""
+    reads = gate.get("read_set") or []
+    tests = gate.get("baseline_tests") or []
+    print(f"   门禁实现: {gate['gate_script']}")
+    if reads:
+        print(f"   真实读集: {len(reads)} 个生产文件(自动数出, import 传递闭包)")
+        print(f"             {', '.join(reads[:6])}"
+              + (f" ... 等 {len(reads)} 个" if len(reads) > 6 else ""))
+    if tests:
+        print(f"   测试基线: {', '.join(tests)}")
+    else:
+        print("   测试基线: (无) ← 没有测试在跑这道门禁")
 
 
 def _print_uncovered(uncovered: List[str]) -> None:

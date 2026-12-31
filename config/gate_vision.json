@@ -88,6 +88,28 @@
       ]
     },
     {
+      "id": "gate-baseline-integrity",
+      "title": "窄门禁基线完整性门禁",
+      "concern": "GATE_PY",
+      "scope_source": {
+        "kind": "module_const",
+        "path": "scripts/gate_baseline_integrity.py",
+        "names": ["SCAN_PATHS"]
+      },
+      "min_coverage_pct": 100.0,
+      "discovery": [
+        {
+          "kind": "workflow_step",
+          "path": ".github/workflows/ci-cd.yml",
+          "step": "Gate baseline integrity gate (iter #90)"
+        },
+        {
+          "kind": "script",
+          "path": "scripts/gate_baseline_integrity.py"
+        }
+      ]
+    },
+    {
       "id": "gate-registry-completeness",
       "title": "门禁登记完备性门禁",
       "concern": "GATE_PY",
